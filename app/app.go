@@ -86,6 +86,7 @@ func New(info Info) *cli.App {
 			Value:   ".prunner",
 			EnvVars: []string{"PRUNNER_DATA"},
 		},
+		&cli.BoolFlag{Name: "recover-corrupt-state", Usage: "Move malformed JSON state to a backup and start with empty job history"},
 		&cli.StringFlag{
 			Name:    "pattern",
 			Usage:   "Search pattern (glob) for pipeline configuration scan",
@@ -207,6 +208,15 @@ func appAction(c *cli.Context) error {
 		return fmt.Errorf("building pipeline runner store: %w", err)
 	}
 
+	if c.Bool("recover-corrupt-state") {
+		backup, err := dataStore.QuarantineInvalidJSON()
+		if err != nil {
+			return fmt.Errorf("quarantining state: %w", err)
+		}
+		if backup != "" {
+			log.WithField("backup", backup).Error("Corrupt job history moved to backup; starting with empty history")
+		}
+	}
 	// How signals are handled:
 	// - SIGINT: Shutdown gracefully and wait for jobs to be finished completely
 	// - SIGTERM: Cancel running jobs

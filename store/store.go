@@ -1,6 +1,7 @@
 package store
 
 import (
+	stdjson "encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -71,6 +72,33 @@ func NewJSONDataStore(path string) (*JsonDataStore, error) {
 	return &JsonDataStore{
 		path: path,
 	}, nil
+}
+
+// QuarantineInvalidJSON preserves syntactically invalid state in a private,
+// uniquely named sibling directory so a subsequent Load can start fresh.
+// Read errors and structurally incompatible but valid JSON are not recovered.
+func (j *JsonDataStore) QuarantineInvalidJSON() (string, error) {
+	src := path.Join(j.path, "data.json")
+	raw, err := os.ReadFile(src)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if stdjson.Valid(raw) {
+		return "", nil
+	}
+	dir, err := os.MkdirTemp(j.path, "corrupt-state-")
+	if err != nil {
+		return "", err
+	}
+	backup := path.Join(dir, "data.json")
+	if err := os.Rename(src, backup); err != nil {
+		_ = os.Remove(dir)
+		return "", err
+	}
+	return backup, nil
 }
 
 func (j *JsonDataStore) Load() (result *PersistedData, err error) {
